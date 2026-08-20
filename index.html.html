@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Space Dodger</title>
+<style>
+:root{--cyan:#67e8f9;--pink:#fb7185;--panel:rgba(7,14,35,.82)}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#030617;color:#e5f6ff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}body{display:grid;place-items:center;padding:18px;overflow-x:hidden}
+.app{width:min(94vw,560px);text-align:center}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.brand{margin:0;color:var(--cyan);font-size:clamp(1.7rem,6vw,2.5rem);letter-spacing:.08em;text-shadow:0 0 16px #22d3ee}.stats{display:flex;gap:14px;font-weight:700}.stats span{color:#fff}
+.panel{background:var(--panel);border:1px solid #1d4160;border-radius:18px;box-shadow:0 0 35px #061a3d;padding:12px}.game-wrap{position:relative}.game{display:block;width:100%;aspect-ratio:3/4;border-radius:12px;background:#050a22;touch-action:none;cursor:crosshair}.hud{position:absolute;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;font-size:.85rem;color:#b9d9ee;text-shadow:0 1px 3px #000}.overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(1,4,18,.7);border-radius:12px;padding:24px}.card{max-width:340px;background:rgba(7,17,42,.94);border:1px solid #2b6487;border-radius:16px;padding:24px;box-shadow:0 0 30px #0e7490}.card h2{margin:0 0 8px;color:var(--cyan)}.card p{margin:8px 0 18px;color:#c5d9e8}.hidden{display:none!important}button,select{font:inherit;color:#e8fbff;background:#102b49;border:1px solid #347693;border-radius:10px;padding:9px 13px;cursor:pointer}button:hover{background:#174364}button:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.controls{display:flex;justify-content:center;align-items:center;gap:16px;margin-top:12px}.controls button{font-size:1.35rem;width:62px;height:48px}.settings{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:10px;margin-top:14px;color:#b9d9ee;font-size:.9rem}.tip{margin:12px 0 0;color:#88a9bd;font-size:.82rem}footer{margin-top:10px;color:#52758b;font-size:.75rem}
+</style>
+</head>
+<body>
+<main class="app">
+  <div class="top"><h1 class="brand">SPACE DODGER</h1><div class="stats">Score: <span id="score">0</span></div></div>
+  <section class="panel">
+    <div class="game-wrap">
+      <canvas id="game" class="game" aria-label="Space Dodger game"></canvas>
+      <div class="hud"><span id="level">Sector 1</span><span id="best">Best: 0</span></div>
+      <div id="overlay" class="overlay"><div class="card"><h2 id="message">Ready?</h2><p id="submessage">Dodge the asteroids and survive as long as you can.</p><button id="start">Launch</button></div></div>
+    </div>
+    <div class="controls" aria-label="Touch controls"><button id="left" aria-label="Move left">◀</button><button id="right" aria-label="Move right">▶</button></div>
+    <div class="settings"><label>Difficulty <select id="difficulty"><option value="cadet">Cadet</option><option value="pilot" selected>Pilot</option><option value="ace">Ace</option><option value="commander">Commander</option></select></label><button id="sound">🔊 Sound on</button><button id="pause">Ⅱ Pause</button></div>
+    <p class="tip">Use ◀ ▶ or arrow keys. On mobile, drag the ship or use the buttons.</p>
+  </section>
+  <footer>Space Dodger · Runs entirely in your browser</footer>
+</main>
+<script>
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),scoreEl=document.getElementById('score'),levelEl=document.getElementById('level'),bestEl=document.getElementById('best'),overlay=document.getElementById('overlay'),message=document.getElementById('message'),submessage=document.getElementById('submessage'),startBtn=document.getElementById('start'),difficulty=document.getElementById('difficulty'),soundBtn=document.getElementById('sound'),pauseBtn=document.getElementById('pause');
+const modes={cadet:{speed:.16,spawn:900},pilot:{speed:.22,spawn:760},ace:{speed:.3,spawn:620},commander:{speed:.4,spawn:500}};
+let W=360,H=480,dpr=1,ship,asteroids=[],stars=[],score=0,level=1,running=false,paused=false,last=0,spawnClock=0,keys={left:false,right:false},drag=false,sound=true,best=Number(localStorage.getItem('spaceDodgerBest')||0),audio;
+bestEl.textContent='Best: '+best;
+function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);W=Math.max(280,r.width);H=Math.max(360,r.height);canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(ship)ship.y=H-48;stars=Array.from({length:Math.ceil(W/10)},()=>({x:Math.random()*W,y:Math.random()*H,s:Math.random()*1.8+.3,a:Math.random()*.8+.2}));} 
+function reset(){score=0;level=1;asteroids=[];spawnClock=0;ship={x:W/2,y:H-48,w:26,h:30,v:W*.65};scoreEl.textContent=0;levelEl.textContent='Sector 1';}
+function launch(){reset();running=true;paused=false;overlay.classList.add('hidden');pauseBtn.textContent='Ⅱ Pause';last=performance.now();requestAnimationFrame(loop);}
+function gameOver(){running=false; if(score>best){best=score;localStorage.setItem('spaceDodgerBest',best);bestEl.textContent='Best: '+best}message.textContent='Mission failed';submessage.textContent=`You scored ${score}. Ready for another run?`;startBtn.textContent='Launch again';overlay.classList.remove('hidden');beep(110,.18,'sawtooth');}
+function spawn(){const size=10+Math.random()*17;asteroids.push({x:size+Math.random()*(W-size*2),y:-size-8,r:size,vy:65+Math.random()*35,rot:Math.random()*7,spin:(Math.random()-.5)*.006});}
+function update(dt){const mode=modes[difficulty.value];const dir=(keys.right?1:0)-(keys.left?1:0);ship.x+=dir*ship.v*dt;ship.x=Math.max(ship.w/2,Math.min(W-ship.w/2,ship.x));spawnClock+=dt*1000;const interval=Math.max(220,mode.spawn-level*32);if(spawnClock>interval){spawn();spawnClock=0}const multiplier=1+level*.1;for(const a of asteroids){a.y+=(a.vy+mode.speed*1000)*dt*multiplier;a.rot+=a.spin*dt*1000}asteroids=asteroids.filter(a=>a.y<H+40);score+=dt*10;const old=level;level=1+Math.floor(score/100);if(old!==level){beep(520,.08,'sine')}scoreEl.textContent=Math.floor(score);levelEl.textContent='Sector '+level;for(const a of asteroids){const dx=a.x-ship.x,dy=a.y-ship.y;if(dx*dx+dy*dy<(a.r+15)*(a.r+15)){gameOver();break}}for(const s of stars){s.y+=(20+s.s*30)*dt;if(s.y>H)s.y=0}}
+function draw(){ctx.clearRect(0,0,W,H);const g=ctx.createRadialGradient(W/2,H*.35,0,W/2,H*.5,H);g.addColorStop(0,'#101c4b');g.addColorStop(1,'#030617');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);for(const s of stars){ctx.globalAlpha=s.a;ctx.fillStyle='#c8f4ff';ctx.fillRect(s.x,s.y,s.s,s.s)}ctx.globalAlpha=1;for(const a of asteroids){ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.rot);ctx.fillStyle='#8b98ae';ctx.strokeStyle='#d5e0ed';ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<8;i++){const q=a.r*(.78+Math.random()*.3),ang=i*Math.PI/4;ctx.lineTo(Math.cos(ang)*q,Math.sin(ang)*q)}ctx.closePath();ctx.fill();ctx.stroke();ctx.restore()}if(ship){ctx.save();ctx.translate(ship.x,ship.y);ctx.fillStyle='#67e8f9';ctx.shadowColor='#22d3ee';ctx.shadowBlur=15;ctx.beginPath();ctx.moveTo(0,-18);ctx.lineTo(14,13);ctx.lineTo(0,8);ctx.lineTo(-14,13);ctx.closePath();ctx.fill();ctx.fillStyle='#fb7185';ctx.shadowBlur=8;ctx.beginPath();ctx.moveTo(-5,10);ctx.lineTo(0,20+Math.random()*5);ctx.lineTo(5,10);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#dffaff';ctx.beginPath();ctx.arc(0,-5,4,0,Math.PI*2);ctx.fill();ctx.restore()}}
+function loop(t){if(!running)return;const dt=Math.min(.04,(t-last)/1000);last=t;if(!paused)update(dt);draw();requestAnimationFrame(loop)}
+function beep(freq,dur,type='sine'){if(!sound)return;try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(.035,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}catch(e){}}
+function moveTo(clientX){const r=canvas.getBoundingClientRect();ship.x=Math.max(ship.w/2,Math.min(W-ship.w/2,(clientX-r.left)/r.width*W))}
+startBtn.onclick=()=>{beep(440,.08);launch()};pauseBtn.onclick=()=>{if(!running)return;paused=!paused;pauseBtn.textContent=paused?'▶ Resume':'Ⅱ Pause'};soundBtn.onclick=()=>{sound=!sound;soundBtn.textContent=sound?'🔊 Sound on':'🔇 Sound off'};
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a'){keys.left=true;e.preventDefault()}if(e.key==='ArrowRight'||e.key.toLowerCase()==='d'){keys.right=true;e.preventDefault()}if(e.key.toLowerCase()==='r'&&!running)launch();if(e.key===' '&&running){paused=!paused;pauseBtn.textContent=paused?'▶ Resume':'Ⅱ Pause'}});addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')keys.left=false;if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')keys.right=false});
+for(const [id,k] of [['left','left'],['right','right']]){const b=document.getElementById(id);b.onpointerdown=e=>{e.preventDefault();keys[k]=true};b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys[k]=false}canvas.onpointerdown=e=>{drag=true;moveTo(e.clientX)};canvas.onpointermove=e=>{if(drag)moveTo(e.clientX)};canvas.onpointerup=canvas.onpointercancel=()=>drag=false;addEventListener('resize',resize);resize();reset();draw();
+</script>
+</body>
+</html>
